@@ -7,6 +7,8 @@ Original file is located at
     https://colab.research.google.com/drive/12KoOobgCauXj80hrrZUOlWYai35t8WEu
 """
 
+
+# MODEL - 1 = 79.4% MAC F1
 import pandas as pd
 import numpy as np
 import re
@@ -309,175 +311,166 @@ MODEL_SAVE_PATH = "/content/drive/MyDrive/hazard_model"
 trainer.save_model(MODEL_SAVE_PATH)
 mb_tokenizer.save_pretrained(MODEL_SAVE_PATH)
 
-# !pip install --upgrade --force-reinstall torch torchvision torchaudio
+# SAME MODEL TRAINED WITH NO VAL SET = 80.02%
 
-# import pandas as pd
-# import numpy as np
-# import re
-# import torch
-# import nltk
-# import string
-# from bs4 import BeautifulSoup
-# from sklearn.model_selection import train_test_split
-# from sklearn.preprocessing import LabelEncoder
-# from sklearn.metrics import f1_score, accuracy_score
-# from transformers import AutoTokenizer
-# from nltk.corpus import stopwords
+import pandas as pd
+import numpy as np
+import re
+import torch
+import nltk
+import string
+from bs4 import BeautifulSoup
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import LabelEncoder
+from sklearn.metrics import f1_score, accuracy_score
+from transformers import AutoTokenizer
+from nltk.corpus import stopwords
 
-# nltk.download('stopwords')
-# stop_words = set(stopwords.words('english'))
+nltk.download('stopwords')
+stop_words = set(stopwords.words('english'))
 
-# # Load data
-# df = pd.read_csv("/content/Hazards_LABELLED_TRAIN.csv")
-# df[['title', 'text']] = df[['title', 'text']].fillna('')
+# Load data
+df = pd.read_csv("/content/train.csv")
+df[['title', 'text']] = df[['title', 'text']].fillna('')
 
-# # Text cleaning function
-# def clean_text(text):
-#     text = text.lower()
-#     text = BeautifulSoup(text, "html.parser").get_text()
-#     text = re.sub(r"http\S+", "", text)
-#     text = re.sub(r"[^\w\s]", "", text)
-#     tokens = text.split()
-#     tokens = [w for w in tokens if w not in stop_words]
-#     return " ".join(tokens)
+# Text cleaning function
+def clean_text(text):
+    text = text.lower()
+    text = BeautifulSoup(text, "html.parser").get_text()
+    text = re.sub(r"http\S+", "", text)
+    text = re.sub(r"[^\w\s]", "", text)
+    tokens = text.split()
+    tokens = [w for w in tokens if w not in stop_words]
+    return " ".join(tokens)
 
-# df['title'] = df['title'].apply(clean_text)
-# df['text'] = df['text'].apply(clean_text)
+df['title'] = df['title'].apply(clean_text)
+df['text'] = df['text'].apply(clean_text)
 
-# # Create input text
-# def template_(row):
-#     return f"Date: day {row['day']}, month {row['month']}, year {row['year']}. Country: {row['country']}. Title: {row['title']}. Text: {row['text']}"
+# Create input text
+def template_(row):
+    return f"Date: day {row['day']}, month {row['month']}, year {row['year']}. Country: {row['country']}. Title: {row['title']}. Text: {row['text']}"
 
-# df["input_text"] = df.apply(template_, axis=1)
+df["input_text"] = df.apply(template_, axis=1)
 
-# # Encode hazard labels
-# hazard_encoder = LabelEncoder()
-# df['hazard_label'] = hazard_encoder.fit_transform(df['hazard-type'])
+# Encode hazard labels
+hazard_encoder = LabelEncoder()
+df['hazard_label'] = hazard_encoder.fit_transform(df['hazard-type'])
 
-# # Filter combinations with at least 2 samples
-# comb_counts = df.groupby(['hazard_label']).size().reset_index(name='count')
-# valid_combinations = comb_counts[comb_counts['count'] >= 2][['hazard_label']]
-# df_filtered = df.merge(valid_combinations, on=['hazard_label'])
+# Filter combinations with at least 2 samples
+comb_counts = df.groupby(['hazard_label']).size().reset_index(name='count')
+valid_combinations = comb_counts[comb_counts['count'] >= 2][['hazard_label']]
+df_filtered = df.merge(valid_combinations, on=['hazard_label'])
 
-# # Stratified split
-# train_df, val_df = train_test_split(
-#     df_filtered,
-#     test_size=0.2,
-#     stratify=df_filtered[['hazard_label']],
-#     random_state=42
-# )
-# from torch.utils.data import Dataset
+# Stratified split
+train_df, val_df = train_test_split(
+    df_filtered,
+    test_size=0.02,
+    stratify=df_filtered[['hazard_label']],
+    random_state=42
+)
+from torch.utils.data import Dataset
 
-# class HazardDataset(Dataset):
-#     def __init__(self, df, tokenizer):
-#         self.encodings = tokenizer(list(df['input_text']), truncation=True, padding=True, max_length=512)
-#         self.labels = list(df['hazard_label'])
+class HazardDataset(Dataset):
+    def __init__(self, df, tokenizer):
+        self.encodings = tokenizer(list(df['input_text']), truncation=True, padding=True, max_length=550)
+        self.labels = list(df['hazard_label'])
 
-#     def __getitem__(self, idx):
-#         item = {key: torch.tensor(val[idx]) for key, val in self.encodings.items()}
-#         item['labels'] = torch.tensor(self.labels[idx])
-#         return item
+    def __getitem__(self, idx):
+        item = {key: torch.tensor(val[idx]) for key, val in self.encodings.items()}
+        item['labels'] = torch.tensor(self.labels[idx])
+        return item
 
-#     def __len__(self):
-#         return len(self.labels)
-# def compute_class_weights(labels, num_classes):
-#     counts = np.bincount(labels, minlength=num_classes)
-#     weights = 1. / (counts + 1e-5)
-#     weights = weights / weights.sum()
-#     return torch.tensor(weights, dtype=torch.float)
+    def __len__(self):
+        return len(self.labels)
+def compute_class_weights(labels, num_classes):
+    counts = np.bincount(labels, minlength=num_classes)
+    weights = 1. / (counts + 1e-5)
+    weights = weights / weights.sum()
+    return torch.tensor(weights, dtype=torch.float)
 
-# hazard_label_array = df_filtered['hazard_label'].values
-# num_hazards = len(hazard_encoder.classes_)
-# hazard_class_weights = compute_class_weights(hazard_label_array, num_hazards)
-# from transformers import AutoModel
-# from torch import nn
+hazard_label_array = df_filtered['hazard_label'].values
+num_hazards = len(hazard_encoder.classes_)
+hazard_class_weights = compute_class_weights(hazard_label_array, num_hazards)
+from transformers import AutoModel
+from torch import nn
 
+class MBClassifier(nn.Module):
+    def __init__(self, hazard_class_weights, model_name="DataScienceWFSR/modernbert-food-hazard-category-sr", num_hazards=10):
+        super().__init__()
+        self.bert = AutoModel.from_pretrained(model_name)
+        self.dropout = nn.Dropout(0.4)
+        hidden_size = self.bert.config.hidden_size
+        self.hazard_classifier = nn.Linear(hidden_size, num_hazards)
+        self.hazard_class_weights = hazard_class_weights
 
-# from transformers import AutoModel
+    def forward(self, input_ids, attention_mask=None, labels=None):
+        output = self.bert(input_ids=input_ids, attention_mask=attention_mask)
+        cls_token = output.last_hidden_state[:, 0, :]
+        cls_token = self.dropout(cls_token)
+        hazard_logits = self.hazard_classifier(cls_token)
 
-# class RobertaHazardClassifier(nn.Module):
-#     def __init__(self, hazard_class_weights, model_name="roberta-large", num_hazards=10):
-#         super().__init__()
-#         self.roberta = AutoModel.from_pretrained(model_name)
-#         self.dropout = nn.Dropout(0.3)
-#         hidden_size = self.roberta.config.hidden_size
-#         self.hazard_classifier = nn.Linear(hidden_size, num_hazards)
-#         self.hazard_class_weights = hazard_class_weights
+        if labels is not None:
+            loss_fn = nn.CrossEntropyLoss(weight=self.hazard_class_weights.to(hazard_logits.device))
+            hazard_loss = loss_fn(hazard_logits, labels.to(hazard_logits.device))
+            return {'loss': hazard_loss, 'logits': hazard_logits}
+        else:
+            return {'logits': hazard_logits}
+from transformers import Trainer, TrainingArguments, EarlyStoppingCallback, DataCollatorWithPadding
 
-#     def forward(self, input_ids, attention_mask=None, labels=None):
-#         output = self.roberta(input_ids=input_ids, attention_mask=attention_mask)
-#         cls_token = output.last_hidden_state[:, 0, :]  # Roberta CLS token
-#         cls_token = self.dropout(cls_token)
-#         hazard_logits = self.hazard_classifier(cls_token)
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-#         if labels is not None:
-#             loss_fn = nn.CrossEntropyLoss(weight=self.hazard_class_weights.to(hazard_logits.device))
-#             hazard_loss = loss_fn(hazard_logits, labels.to(hazard_logits.device))
-#             return {'loss': hazard_loss, 'logits': hazard_logits}
-#         else:
-#             return {'logits': hazard_logits}
+mb_tokenizer = AutoTokenizer.from_pretrained("DataScienceWFSR/modernbert-food-hazard-category-sr")
+train_dataset = HazardDataset(train_df, mb_tokenizer)
+val_dataset = HazardDataset(val_df, mb_tokenizer)
 
-# from transformers import Trainer, TrainingArguments, EarlyStoppingCallback, DataCollatorWithPadding
+mb_model = MBClassifier(
+    num_hazards=num_hazards,
+    hazard_class_weights=hazard_class_weights.to(device)
+).to(device)
 
-# device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+training_args = TrainingArguments(
+    output_dir="./results",
+    eval_strategy="epoch",
+    save_strategy="epoch",
+    learning_rate=2e-5,
+    per_device_train_batch_size=8,
+    per_device_eval_batch_size=8,
+    num_train_epochs=5,
+    weight_decay=0.01,
+    load_best_model_at_end=True,
+    metric_for_best_model="eval_f1",
+    greater_is_better=True,
+    logging_dir="./logs",
+    logging_strategy="epoch",
+    report_to=[],
+    fp16=True,
+    lr_scheduler_type="cosine",
+    save_total_limit=2,
+    save_safetensors=False
+)
+def compute_metrics(eval_pred):
+    logits, labels = eval_pred
+    hazard_preds = np.argmax(logits, axis=1)
+    hazard_true = labels
 
-# from transformers import AutoTokenizer
+    f1_hazard = f1_score(hazard_true, hazard_preds, average="macro")
+    acc_hazard = accuracy_score(hazard_true, hazard_preds)
 
-# roberta_tokenizer = AutoTokenizer.from_pretrained("roberta-large")
+    return {
+        "f1_hazard": f1_hazard,
+        "acc_hazard": acc_hazard,
+        "eval_f1": f1_hazard  # for model selection
+    }
+trainer = Trainer(
+    model=mb_model,
+    args=training_args,
+    train_dataset=train_dataset,
+    eval_dataset=val_dataset,
+    tokenizer=mb_tokenizer,
+    data_collator=DataCollatorWithPadding(mb_tokenizer),
+    compute_metrics=compute_metrics,
+    callbacks=[EarlyStoppingCallback(early_stopping_patience=5)],
+)
 
-# train_dataset_roberta = HazardDataset(train_df, roberta_tokenizer)
-# val_dataset_roberta = HazardDataset(val_df, roberta_tokenizer)
-
-# roberta_model = RobertaHazardClassifier(
-#     num_hazards=num_hazards,
-#     hazard_class_weights=hazard_class_weights.to(device)
-# ).to(device)
-
-# roberta_training_args = TrainingArguments(
-#     output_dir="./results_roberta",
-#     eval_strategy="epoch",
-#     save_strategy="epoch",
-#     learning_rate=2e-5,
-#     per_device_train_batch_size=8,
-#     per_device_eval_batch_size=8,
-#     num_train_epochs=10,
-#     weight_decay=0.01,
-#     load_best_model_at_end=True,
-#     metric_for_best_model="eval_f1",
-#     greater_is_better=True,
-#     logging_dir="./logs_roberta",
-#     logging_strategy="epoch",
-#     report_to=[],
-#     fp16=True,
-#     lr_scheduler_type="cosine",
-#     save_total_limit=2,
-#     save_safetensors=False
-# )
-
-# def compute_metrics(eval_pred):
-#     logits, labels = eval_pred
-#     hazard_preds = np.argmax(logits, axis=1)
-#     hazard_true = labels
-
-#     f1_hazard = f1_score(hazard_true, hazard_preds, average="macro")
-#     acc_hazard = accuracy_score(hazard_true, hazard_preds)
-
-#     return {
-#         "f1_hazard": f1_hazard,
-#         "acc_hazard": acc_hazard,
-#         "eval_f1": f1_hazard  # for model selection
-#     }
-
-# roberta_trainer = Trainer(
-#     model=roberta_model,
-#     args=roberta_training_args,
-#     train_dataset=train_dataset_roberta,
-#     eval_dataset=val_dataset_roberta,
-#     tokenizer=roberta_tokenizer,
-#     data_collator=DataCollatorWithPadding(roberta_tokenizer),
-#     compute_metrics=compute_metrics,
-#     callbacks=[EarlyStoppingCallback(early_stopping_patience=5)],
-# )
-
-# roberta_trainer.train()
+trainer.train()
 
